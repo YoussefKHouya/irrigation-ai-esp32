@@ -1,0 +1,382 @@
+{
+  "version": 1,
+  "author": "Projet irrigation intelligente",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "board-esp32-devkit-c-v4",
+      "id": "esp",
+      "top": 0,
+      "left": -4.76,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-potentiometer",
+      "id": "pot_soil",
+      "top": -116.5,
+      "left": -153.8,
+      "attrs": {
+        "value": "460"
+      }
+    },
+    {
+      "type": "wokwi-potentiometer",
+      "id": "pot_rain",
+      "top": -126.1,
+      "left": -57.8,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-dht22",
+      "id": "dht",
+      "top": -134.1,
+      "left": 100.2,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-photoresistor-sensor",
+      "id": "ldr",
+      "top": -140.8,
+      "left": 183.2,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-hc-sr04",
+      "id": "hc",
+      "top": -152.1,
+      "left": 351.1,
+      "attrs": {
+        "distance": "17"
+      }
+    },
+    {
+      "type": "wokwi-relay-module",
+      "id": "relay",
+      "top": 249.8,
+      "left": -153.6,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_pump",
+      "top": 330,
+      "left": -40,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_pump",
+      "top": 400,
+      "left": -40,
+      "attrs": {
+        "color": "blue",
+        "label": "POMPE"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_g",
+      "top": 300,
+      "left": 80,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_g",
+      "top": 400,
+      "left": 90,
+      "attrs": {
+        "color": "green",
+        "label": "OK"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_r",
+      "top": 300,
+      "left": 170,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_r",
+      "top": 400,
+      "left": 190,
+      "attrs": {
+        "color": "red",
+        "label": "ERREUR"
+      }
+    },
+    {
+      "type": "wokwi-buzzer",
+      "id": "buz",
+      "top": 260,
+      "left": 290,
+      "attrs": {
+        "volume": "0.1"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn",
+      "top": 260,
+      "left": 380,
+      "attrs": {
+        "color": "yellow",
+        "label": "MANUEL"
+      }
+    },
+    {
+      "type": "board-ssd1306",
+      "id": "oled",
+      "top": 137.54,
+      "left": 403.43,
+      "attrs": {
+        "i2cAddress": "0x3c"
+      }
+    }
+  ],
+  "connections": [
+    [
+      "esp:TX",
+      "$serialMonitor:RX",
+      "",
+      []
+    ],
+    [
+      "esp:RX",
+      "$serialMonitor:TX",
+      "",
+      []
+    ],
+    [
+      "pot_soil:VCC",
+      "esp:3V3",
+      "red",
+      []
+    ],
+    [
+      "pot_soil:GND",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "pot_soil:SIG",
+      "esp:34",
+      "green",
+      []
+    ],
+    [
+      "pot_rain:VCC",
+      "esp:3V3",
+      "red",
+      []
+    ],
+    [
+      "pot_rain:GND",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "pot_rain:SIG",
+      "esp:32",
+      "green",
+      []
+    ],
+    [
+      "dht:VCC",
+      "esp:3V3",
+      "red",
+      []
+    ],
+    [
+      "dht:GND",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "dht:SDA",
+      "esp:15",
+      "green",
+      []
+    ],
+    [
+      "ldr:VCC",
+      "esp:3V3",
+      "red",
+      []
+    ],
+    [
+      "ldr:GND",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "ldr:AO",
+      "esp:35",
+      "green",
+      []
+    ],
+    [
+      "hc:VCC",
+      "esp:5V",
+      "red",
+      []
+    ],
+    [
+      "hc:GND",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "hc:TRIG",
+      "esp:5",
+      "orange",
+      []
+    ],
+    [
+      "hc:ECHO",
+      "esp:18",
+      "purple",
+      []
+    ],
+    [
+      "relay:VCC",
+      "esp:5V",
+      "red",
+      []
+    ],
+    [
+      "relay:GND",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "relay:IN",
+      "esp:26",
+      "green",
+      []
+    ],
+    [
+      "relay:COM",
+      "esp:5V",
+      "red",
+      []
+    ],
+    [
+      "relay:NO",
+      "r_pump:1",
+      "blue",
+      []
+    ],
+    [
+      "r_pump:2",
+      "led_pump:A",
+      "blue",
+      []
+    ],
+    [
+      "led_pump:C",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "esp:27",
+      "r_g:1",
+      "green",
+      []
+    ],
+    [
+      "r_g:2",
+      "led_g:A",
+      "green",
+      []
+    ],
+    [
+      "led_g:C",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "esp:25",
+      "r_r:1",
+      "red",
+      []
+    ],
+    [
+      "r_r:2",
+      "led_r:A",
+      "red",
+      []
+    ],
+    [
+      "led_r:C",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "buz:1",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "buz:2",
+      "esp:33",
+      "orange",
+      []
+    ],
+    [
+      "btn:1.l",
+      "esp:4",
+      "yellow",
+      []
+    ],
+    [
+      "btn:2.l",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "oled:GND",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "oled:VCC",
+      "esp:3V3",
+      "red",
+      []
+    ],
+    [
+      "oled:SCL",
+      "esp:22",
+      "yellow",
+      []
+    ],
+    [
+      "oled:SDA",
+      "esp:21",
+      "blue",
+      []
+    ]
+  ],
+  "dependencies": {}
+}

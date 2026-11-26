@@ -1,0 +1,29 @@
+{
+  "source": "SIMULATED digital twin; no measured farm outcomes",
+  "training_rows": 12288,
+  "holdout_rows": 3072,
+  "train_scenarios": 192,
+  "test_scenarios": 48,
+  "features": [
+    "soil",
+    "temp",
+    "hum",
+    "rain_mm",
+    "et0_mm",
+    "hour_sin",
+    "hour_cos"
+  ],
+  "horizon_hours": 2,
+  "rf_mae": 0.4381570411880409,
+  "persistence_mae": 0.9876375138518796,
+  "formula_mae": 0.5335644319222799,
+  "rf_rmse": 0.747235336440713,
+  "near_threshold_rows": 829,
+  "threshold_crossings": 45,
+  "crossing_precision": 0.9130434782608695,
+  "crossing_recall": 0.9333333333333333,
+  "false_early_watering": 4,
+  "approved_for_field_control": false,
+  "dataset_sha256": "9dd3becb9b597766fd444b9665ef6b40dfd1c480a8a79b15a4ae17ba03e24dde",
+  "seed_and_scenario_generator": "simulate_training_data.py --seed 2026 --scenarios 240 --rows-per-scenario 64"
+}

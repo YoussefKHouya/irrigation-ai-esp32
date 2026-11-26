@@ -1,0 +1,118 @@
+# Pile cloud du projet d'irrigation (VPS Oracle Cloud) :
+#   MQTT (EMQX) -> Telegraf -> InfluxDB -> Grafana   +   service IA météo
+# Secrets dans .env (créé par setup.sh, jamais versionné). InfluxDB et Grafana n'écoutent
+# que sur 127.0.0.1 ; Grafana est publié en HTTPS par Tailscale Funnel (port 8443).
+name: irrigation-cloud
+
+services:
+  influxdb:
+    image: influxdb:2.7
+    restart: unless-stopped
+    ports: ["127.0.0.1:8086:8086"]
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: admin
+      DOCKER_INFLUXDB_INIT_PASSWORD: ${INFLUX_ADMIN_PASSWORD}
+      DOCKER_INFLUXDB_INIT_ORG: irrigation
+      DOCKER_INFLUXDB_INIT_BUCKET: irrigation
+      DOCKER_INFLUXDB_INIT_RETENTION: 90d
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: ${INFLUX_ADMIN_TOKEN}
+    volumes:
+      - influx-data:/var/lib/influxdb2
+      - influx-config:/etc/influxdb2
+
+  telegraf:
+    image: telegraf:${TELEGRAF_TAG:-1.36}
+    restart: unless-stopped
+    depends_on: [influxdb]
+    environment:
+      MQTT_HOST: ${MQTT_HOST}
+      MQTT_USER: ${MQTT_USER}
+      MQTT_PASS: ${MQTT_PASS}
+      INFLUX_WRITE_TOKEN: ${INFLUX_WRITE_TOKEN}   # jeton en ECRITURE seule sur le bucket
+    volumes:
+      - ./telegraf/telegraf.conf:/etc/telegraf/telegraf.conf:ro
+
+  grafana:
+    image: grafana/grafana-oss:${GRAFANA_TAG:-12.1.1}
+    restart: unless-stopped
+    depends_on: [influxdb]
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      # Lecture seule sans compte (démo pour l'enseignant) ; modification = compte admin.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL}
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/irrigation.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      # Boutons HTML (formulaires POST /ctl/...) dans le panneau "Commandes".
+      # Seul l'admin peut modifier les panneaux ; la commande vérifie la session admin.
+      GF_PANELS_DISABLE_SANITIZE_HTML: "true"
+      INFLUX_READ_TOKEN: ${INFLUX_READ_TOKEN}     # jeton en LECTURE seule
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+  ai-service:
+    build:
+      context: ..
+      dockerfile: cloud/Dockerfile.service
+    restart: unless-stopped
+    depends_on: [grafana]
+    ports: ["127.0.0.1:8090:8090"]   # boutons Grafana, publié en HTTPS sous /ctl (même domaine)
+    read_only: true
+    user: "65534:65534"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:rw,nosuid,size=16m"]
+    volumes: ["ai-state:/state"]       # bouton Pause : survit aux redémarrages
+    environment:
+      MQTT_HOST: ${MQTT_HOST}
+      MQTT_PORT: "8883"
+      AI_MODE: simulation                  # RF entraîné sur simulateur, jamais présenté comme modèle terrain
+      SIM_MODEL_PATH: /app/simulation-data/model_simulated.joblib
+      MQTT_USER: ${MQTT_USER}
+      MQTT_PASS: ${MQTT_PASS}
+      DEVICE_ID: ${DEVICE_ID}
+      HMAC_KEY: ${HMAC_KEY}
+      WEATHER_LAT: ${WEATHER_LAT:-33.59}
+      WEATHER_LON: ${WEATHER_LON:--7.62}
+      DEMO_RAIN_FILE: /tmp/force_rain        # pluie simulée : docker compose exec ai-service touch /tmp/force_rain
+      PAUSE_FILE: /state/paused              # présent = service IA en pause (mode local)
+      CONTROL_ORIGIN: ${CONTROL_ORIGIN}      # ex. https://xxx.ts.net:8443 (anti-CSRF)
+      GRAFANA_URL: http://grafana:3000       # vérification de la session admin
+      TZ: "<+01>-1"                          # heure du Maroc (UTC+1) dans le journal /ctl/logs
+      OPENBLAS_NUM_THREADS: "1"
+
+  trainer:
+    build:
+      context: ..
+      dockerfile: cloud/Dockerfile.service
+    restart: unless-stopped
+    depends_on: [influxdb]
+    read_only: true
+    user: "65534:65534"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:rw,nosuid,size=64m"]
+    volumes: ["training-state:/state"]
+    environment:
+      INFLUX_READ_TOKEN: ${INFLUX_READ_TOKEN}
+      INFLUX_WRITE_TOKEN: ${INFLUX_WRITE_TOKEN}
+      DEVICE_ID: ${DEVICE_ID}
+      OPENBLAS_NUM_THREADS: "1"
+    # Fenêtre historique de 30 jours ; vérifie les étiquettes à t+2h toutes les ~5 min.
+    # Un candidat reste dans /state : jamais chargé automatiquement.
+    command: ["sh", "-c", "while true; do python -u train_influx.py --url http://influxdb:8086 --output-dir /state --retrain-candidate --publish-status; sleep 300; done"]
+
+volumes:
+  influx-data:
+  influx-config:
+  grafana-data:
+  ai-state:
+  training-state:

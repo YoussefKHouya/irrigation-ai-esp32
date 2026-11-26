@@ -1,0 +1,1325 @@
+{
+  "uid": "irrigation-esp32",
+  "title": "Irrigation intelligente - ESP32 + IA météo",
+  "tags": [
+    "iot",
+    "irrigation"
+  ],
+  "timezone": "browser",
+  "editable": false,
+  "refresh": "5s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "schemaVersion": 39,
+  "version": 1,
+  "panels": [
+    {
+      "id": 1,
+      "type": "text",
+      "title": "Commandes",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influx-irrigation"
+      },
+      "targets": [],
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 14,
+        "h": 8
+      },
+      "options": {
+        "mode": "html",
+        "content": "<div style=\"padding:4px\"><form method=\"post\" action=\"/ctl/pump_on\" style=\"display:inline\"><button type=\"submit\" style=\"padding:10px 16px;margin:4px;border:0;border-radius:6px;font-size:15px;font-weight:600;cursor:pointer;color:#fff;background:#1f78c1\">💧 Pompe ON (30 s)</button></form><form method=\"post\" action=\"/ctl/pump_off\" style=\"display:inline\"><button type=\"submit\" style=\"padding:10px 16px;margin:4px;border:0;border-radius:6px;font-size:15px;font-weight:600;cursor:pointer;color:#fff;background:#c4162a\">⛔ ARRÊT pompe</button></form><form method=\"post\" action=\"/ctl/rain_on\" style=\"display:inline\"><button type=\"submit\" style=\"padding:10px 16px;margin:4px;border:0;border-radius:6px;font-size:15px;font-weight:600;cursor:pointer;color:#fff;background:#8f3bb8\">🌧️ Pluie simulée ON</button></form><form method=\"post\" action=\"/ctl/rain_off\" style=\"display:inline\"><button type=\"submit\" style=\"padding:10px 16px;margin:4px;border:0;border-radius:6px;font-size:15px;font-weight:600;cursor:pointer;color:#fff;background:#5a6270\">☀️ Pluie simulée OFF</button></form><form method=\"post\" action=\"/ctl/attack\" style=\"display:inline\"><button type=\"submit\" style=\"padding:10px 16px;margin:4px;border:0;border-radius:6px;font-size:15px;font-weight:600;cursor:pointer;color:#fff;background:#e0752d\">🕵️ Lancer l'attaque (sans clé HMAC)</button></form><br><form method=\"post\" action=\"/ctl/service_pause\" style=\"display:inline\"><button type=\"submit\" style=\"padding:10px 16px;margin:4px;border:0;border-radius:6px;font-size:15px;font-weight:600;cursor:pointer;color:#fff;background:#5a6270\">⏸️ Pause IA cloud (mode local)</button></form><form method=\"post\" action=\"/ctl/service_resume\" style=\"display:inline\"><button type=\"submit\" style=\"padding:10px 16px;margin:4px;border:0;border-radius:6px;font-size:15px;font-weight:600;cursor:pointer;color:#fff;background:#37872d\">▶️ Reprendre IA cloud</button></form><p style=\"margin:8px 4px 0;opacity:.75;font-size:12px\">Réservé à l'administrateur connecté. Les commandes pompe sont signées (HMAC) ; l'ESP32 applique toujours ses sécurités (pluie, réservoir, repos, quota, conseil IA) et peut refuser. L'attaque (≈ 1 min) utilise seulement les identifiants du broker : résultats dans « Alertes de sécurité » ; ensuite l'ESP32 bloque toute commande ~1 min (limitation de débit). Pause IA cloud : le service Oracle n'envoie plus de conseils, pour tester predict_service.py en local (un seul service à la fois).</p></div>"
+      }
+    },
+    {
+      "id": 2,
+      "type": "table",
+      "title": "Actions opérateur (journal)",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influx-irrigation"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influx-irrigation"
+          },
+          "query": "from(bucket: \"irrigation\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.device == \"esp32-01\" and r._measurement == \"control\")\n  |> drop(columns: [\"_start\", \"_stop\", \"_measurement\", \"device\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> keep(columns: [\"_time\", \"action\", \"user\", \"result\", \"detail\"])\n  |> sort(columns: [\"_time\"], desc: true)\n  |> limit(n: 20)"
+        }
+      ],
+      "gridPos": {
+        "x": 14,
+        "y": 0,
+        "w": 7,
+        "h": 8
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "_time"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Heure"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "result"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "ok": {
+                        "color": "green"
+                      },
+                      "refuse": {
+                        "color": "red"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Service IA cloud",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influx-irrigation"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influx-irrigation"
+          },
+          "query": "from(bucket: \"irrigation\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r.device == \"esp32-01\" and r._measurement == \"service\" and r._field == \"paused\")\n  |> last()\n  |> keep(columns: [\"_value\"])"
+        }
+      ],
+      "gridPos": {
+        "x": 21,
+        "y": 0,
+        "w": 3,
+        "h": 8
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "ACTIF",
+                  "color": "green"
+                },
+                "1": {
+                  "text": "EN PAUSE",
+                  "color": "orange"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "description": "EN PAUSE : le service Oracle ne publie plus de conseils ; un service local peut prendre le relais."
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Humidité du sol",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influx-irrigation"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influx-irrigation"
+          },
+          "query": "from(bucket: \"irrigation\")\n  |> range(start: -1h)\n  |> filter(fn: (r) => r.device == \"esp32-01\" and r._measurement == \"telemetry\" and r._field == \"soil\")\n  |> last()\n  |> keep(columns: [\"_value\"])"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 4,
+        "h": 5
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 30
+              },
+              {
+                "color": "green",
+                "value": 40
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Pompe",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influx-irrigation"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influx-irrigation"
+          },
+          "query": "from(bucket: \"irrigation\")\n  |> range(start: -1h)\n  |> filter(fn: (r) => r.device == \"esp32-01\" and r._measurement == \"telemetry\" and r._field == \"pump\")\n  |> last()\n  |> keep(columns: [\"_value\"])"
+        }
+      ],
+      "gridPos": {
+        "x": 4,
+        "y": 8,
+        "w": 3,
+        "h": 5
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "OFF",
+                  "color": "text"
+                },
+                "1": {
+                  "text": "ON",
+                  "color": "blue"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Raison (pompe)",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influx-irrigation"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influx-irrigation"
+          },
+          "query": "from(bucket: \"irrigation\")\n  |> range(start: -1h)\n  |> filter(fn: (r) => r.device == \"esp32-01\" and r._measurement == \"telemetry\" and r._field == \"why\")\n  |> last()\n  |> keep(columns: [\"_value\"])"
+        }
+      ],
+      "gridPos": {
+        "x": 7,
+        "y": 8,
+        "w": 4,
+        "h": 5
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Conseil IA",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influx-irrigation"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influx-irrigation"
+          },
+          "query": "from(bucket: \"irrigation\")\n  |> range(start: -1h)\n  |> filter(fn: (r) => r.device == \"esp32-01\" and r._measurement == \"prediction\" and r._field == \"advice\")\n  |> last()\n  |> keep(columns: [\"_value\"])"
+        }
+      ],
+      "gridPos": {
+        "x": 11,
+        "y": 8,
+        "w": 4,
+        "h": 5
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "irrigate": {
+                  "text": "ARROSER",
+                  "color": "blue"
+                },
+                "wait": {
+                  "text": "ATTENDRE",
+                  "color": "green"
+                },
+                "skip": {
+                  "text": "ANNULER (pluie)",
+                  "color": "purple"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 8,
+      "type": "gauge",
+      "title": "Réservoir",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influx-irrigation"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influx-irrigation"
+          },
+          "query": "from(bucket: \"irrigation\")\n  |> range(start: -1h)\n  |> filter(fn: (r) => r.device == \"esp32-01\" and r._measurement == \"telemetry\" and r._field == \"tank\")\n  |> last()\n  |> keep(columns: [\"_value\"])"
+        }
+      ],
+      "gridPos": {
+        "x": 15,
+        "y": 8,
+        "w": 3,
+        "h": 5
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 15
+              },
+              {
+                "color": "green",
+                "value": 30
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 9,
+      "type": "stat",
+      "title": "Pluie prévue (2 h)",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influx-irrigation"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influx-irrigation"
+          },
+          "query": "from(bucket: \"irrigation\")\n  |> range(start: -1h)\n  |> filter(fn: (r) => r.device == \"esp32-01\" and r._measurement == \"decision\" and r._field == \"rain_mm\")\n  |> last()\n  |> keep(columns: [\"_value\"])"
+        }
+      ],
+      "gridPos": {
+        "x": 18,
+        "y": 8,
+        "w": 3,
+        "h": 5
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "lengthmm",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "purple",
+                "value": 0.5
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 10,
+      "type": "stat",
+      "title": "Économie d'eau aujourd'hui",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influx-irrigation"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influx-irrigation"
+          },
+          "query": "from(bucket: \"irrigation\")\n  |> range(start: today())\n  |> filter(fn: (r) => r.device == \"esp32-01\" and r._measurement == \"telemetry\" and r._field == \"used_s\")\n  |> last()\n  |> map(fn: (r) => ({r with _value: 100.0 * (600.0 - float(v: r._value)) / 600.0}))\n  |> keep(columns: [\"_time\", \"_value\"])"
+        }
+      ],
+      "gridPos": {
+        "x": 21,
+        "y": 8,
+        "w": 3,
+        "h": 5
+      },
+      "description": "Temps de pompe utilisé aujourd'hui comparé à une minuterie fixe de 10 min/jour (2 x 5 min). Estimation en simulation, pas une mesure terrain.",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "orange",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 50
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Humidité du sol : mesure vs prévision à 2 h",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influx-irrigation"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influx-irrigation"
+          },
+          "query": "from(bucket: \"irrigation\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.device == \"esp32-01\" and r._measurement == \"telemetry\" and r._field == \"soil\")\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> keep(columns: [\"_time\", \"_value\", \"_field\"])\n  |> set(key: \"_field\", value: \"Sol mesuré\")"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influx-irrigation"
+          },
+          "query": "from(bucket: \"irrigation\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.device == \"esp32-01\" and r._measurement == \"prediction\" and r._field == \"soil_2h\")\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> keep(columns: [\"_time\", \"_value\", \"_field\"])\n  |> set(key: \"_field\", value: \"Prévision 2 h (RF ou règles, voir source)\")"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 16,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "custom": {
+            "lineWidth": 2,
+            "spanNulls": true,
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 30
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "description": "Ligne rouge = seuil local de 30 %. L'arrosage anticipé démarre quand la prévision passe dessous alors que le sol mesuré est encore au-dessus."
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Météo prévue (Open-Meteo, 2 h glissantes)",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influx-irrigation"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influx-irrigation"
+          },
+          "query": "from(bucket: \"irrigation\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.device == \"esp32-01\" and r._measurement == \"decision\" and r._field == \"rain_mm\")\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> keep(columns: [\"_time\", \"_value\", \"_field\"])\n  |> set(key: \"_field\", value: \"Pluie (mm)\")"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influx-irrigation"
+          },
+          "query": "from(bucket: \"irrigation\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.device == \"esp32-01\" and r._measurement == \"decision\" and r._field == \"et0_mm\")\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> keep(columns: [\"_time\", \"_value\", \"_field\"])\n  |> set(key: \"_field\", value: \"ET0 (mm)\")"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influx-irrigation"
+          },
+          "query": "from(bucket: \"irrigation\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.device == \"esp32-01\" and r._measurement == \"decision\" and r._field == \"rain_prob\")\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> keep(columns: [\"_time\", \"_value\", \"_field\"])\n  |> set(key: \"_field\", value: \"Probabilité de pluie (%)\")"
+        }
+      ],
+      "gridPos": {
+        "x": 16,
+        "y": 13,
+        "w": 8,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "spanNulls": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Probabilité de pluie (%)"
+            },
+            "properties": [
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 13,
+      "type": "state-timeline",
+      "title": "Pompe (ON/OFF)",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influx-irrigation"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influx-irrigation"
+          },
+          "query": "from(bucket: \"irrigation\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.device == \"esp32-01\" and r._measurement == \"telemetry\" and r._field == \"pump\")\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> keep(columns: [\"_time\", \"_value\", \"_field\"])\n  |> set(key: \"_field\", value: \"Pompe\")"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 12,
+        "h": 4
+      },
+      "options": {
+        "showValue": "never",
+        "mergeValues": true,
+        "rowHeight": 0.8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "OFF",
+                  "color": "text"
+                },
+                "1": {
+                  "text": "ON",
+                  "color": "blue"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 14,
+      "type": "gauge",
+      "title": "Capteur pluie (Wokwi)",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influx-irrigation"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influx-irrigation"
+          },
+          "query": "from(bucket: \"irrigation\")\n  |> range(start: -1h)\n  |> filter(fn: (r) => r.device == \"esp32-01\" and r._measurement == \"telemetry\" and r._field == \"rain\")\n  |> last()\n  |> keep(columns: [\"_value\"])"
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 22,
+        "w": 4,
+        "h": 4
+      },
+      "description": "Indice de mouillage local 0–10 (0=sec, 10=mouillé), PAS des mm de pluie. Le service IA recommande skip à partir de 5/10 ; l'ESP32 considère la pluie au-dessus de 5/10.",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "max": 10,
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 5
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 15,
+      "type": "stat",
+      "title": "Événements de sécurité (ESP32)",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influx-irrigation"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influx-irrigation"
+          },
+          "query": "from(bucket: \"irrigation\")\n  |> range(start: -1h)\n  |> filter(fn: (r) => r.device == \"esp32-01\" and r._measurement == \"telemetry\" and r._field == \"sec_ev\")\n  |> last()\n  |> keep(columns: [\"_value\"])"
+        }
+      ],
+      "gridPos": {
+        "x": 16,
+        "y": 22,
+        "w": 4,
+        "h": 4
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "description": "Compteur des messages rejetés par l'ESP32 (signature HMAC, rejeu, JSON invalide, inondation...)."
+    },
+    {
+      "id": 16,
+      "type": "stat",
+      "title": "Connexion ESP32",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influx-irrigation"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influx-irrigation"
+          },
+          "query": "from(bucket: \"irrigation\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r.device == \"esp32-01\" and r._measurement == \"status\" and r._field == \"value\")\n  |> last()\n  |> keep(columns: [\"_value\"])"
+        }
+      ],
+      "gridPos": {
+        "x": 20,
+        "y": 22,
+        "w": 4,
+        "h": 4
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "online": {
+                  "text": "EN LIGNE",
+                  "color": "green"
+                },
+                "offline": {
+                  "text": "HORS LIGNE",
+                  "color": "red"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 17,
+      "type": "table",
+      "title": "Historique des décisions IA",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influx-irrigation"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influx-irrigation"
+          },
+          "query": "from(bucket: \"irrigation\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.device == \"esp32-01\" and r._measurement == \"decision\")\n  |> drop(columns: [\"_start\", \"_stop\", \"_measurement\", \"device\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> keep(columns: [\"_time\", \"soil\", \"soil_2h\", \"source\", \"advice\", \"reason\", \"rain_mm\", \"rain_prob\", \"et0_mm\", \"demo_rain\"])\n  |> sort(columns: [\"_time\"], desc: true)\n  |> limit(n: 50)"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 14,
+        "h": 10
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "advice"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "irrigate": {
+                        "text": "ARROSER",
+                        "color": "blue"
+                      },
+                      "wait": {
+                        "text": "ATTENDRE",
+                        "color": "green"
+                      },
+                      "skip": {
+                        "text": "ANNULER (pluie)",
+                        "color": "purple"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "_time"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Heure"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "demo_rain"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "pluie simulée"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "non"
+                      },
+                      "1": {
+                        "text": "OUI (démo)",
+                        "color": "purple"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 18,
+      "type": "table",
+      "title": "Alertes de sécurité (rejets ESP32)",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influx-irrigation"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influx-irrigation"
+          },
+          "query": "from(bucket: \"irrigation\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.device == \"esp32-01\" and r._measurement == \"alert\")\n  |> drop(columns: [\"_start\", \"_stop\", \"_measurement\", \"device\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> keep(columns: [\"_time\", \"type\", \"detail\"])\n  |> sort(columns: [\"_time\"], desc: true)\n  |> limit(n: 50)"
+        }
+      ],
+      "gridPos": {
+        "x": 14,
+        "y": 26,
+        "w": 10,
+        "h": 10
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "type"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "_time"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Heure"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 19,
+      "type": "text",
+      "title": "Journal du service IA (en direct)",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influx-irrigation"
+      },
+      "targets": [],
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 24,
+        "h": 13
+      },
+      "options": {
+        "mode": "html",
+        "content": "<div style=\"font-size:12px;margin:0 0 4px\">Décisions IA, météo, commandes et sortie de l'attaque (actualisé toutes les 3 s, admin uniquement) · <a href=\"/ctl/logs\" target=\"_blank\" style=\"text-decoration:underline\">ouvrir en plein écran</a></div><iframe src=\"/ctl/logs\" style=\"width:100%;height:calc(100% - 22px);border:0;border-radius:4px\"></iframe>"
+      }
+    },
+    {
+      "id": 20,
+      "type": "stat",
+      "title": "Paires Wokwi étiquetées (2 h)",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influx-irrigation"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influx-irrigation"
+          },
+          "query": "from(bucket: \"irrigation\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r.device == \"esp32-01\" and r._measurement == \"training_status\" and r._field == \"mature_labeled_pairs\")\n  |> last()\n  |> keep(columns: [\"_value\"])"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 49,
+        "w": 8,
+        "h": 5
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "orange",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 500
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "description": "Vraie paire observée sol(t) → sol(t+2h), pompe OFF et sans changement brusque du potentiomètre. 0 signifie qu'aucun réentraînement supervisé n'a eu lieu. PAS une validation terrain."
+    },
+    {
+      "id": 21,
+      "type": "stat",
+      "title": "RF Wokwi réentraîné ?",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influx-irrigation"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influx-irrigation"
+          },
+          "query": "from(bucket: \"irrigation\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r.device == \"esp32-01\" and r._measurement == \"training_status\" and r._field == \"retrained\")\n  |> last()\n  |> keep(columns: [\"_value\"])"
+        }
+      ],
+      "gridPos": {
+        "x": 8,
+        "y": 49,
+        "w": 6,
+        "h": 5
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "OFF",
+                  "color": "text"
+                },
+                "1": {
+                  "text": "ON",
+                  "color": "blue"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "orange",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "description": "Réentraînement candidat seulement si 500 paires, trois sessions indépendantes et évaluation sur une session future. Jamais déployé automatiquement."
+    },
+    {
+      "id": 22,
+      "type": "table",
+      "title": "Suivi de l'entraînement (InfluxDB)",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influx-irrigation"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influx-irrigation"
+          },
+          "query": "from(bucket: \"irrigation\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.device == \"esp32-01\" and r._measurement == \"training_status\")\n  |> drop(columns: [\"_start\", \"_stop\", \"_measurement\", \"device\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> keep(columns: [\"_time\", \"telemetry_points\", \"decision_points\", \"aligned_observations\", \"mature_labeled_pairs\", \"retrained\"])\n  |> sort(columns: [\"_time\"], desc: true)\n  |> limit(n: 15)"
+        }
+      ],
+      "gridPos": {
+        "x": 14,
+        "y": 49,
+        "w": 10,
+        "h": 5
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "description": "Comptages des mesures reçues, alignées avec la météo et étiquetées à +2h. Modèle actif par défaut : RF entraîné sur données simulées, jamais données terrain."
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+# Service IA météo + observateur InfluxDB (mêmes dépendances/version du modèle)
+FROM python:3.13-slim
+RUN pip install --no-cache-dir numpy==2.5.5 pandas==3.1.1 scikit-learn==1.9.1 scipy==1.18.1 \
+        joblib==1.6.0 paho-mqtt==2.2.0
+WORKDIR /app
+RUN mkdir -p /state && chown 65534:65534 /state   # état "pause" persistant (volume)
+COPY predict_service.py weather_decision.py control_api.py attaque_demo.py model.joblib /app/
+COPY train_influx.py simulate_training_data.py /app/
+COPY simulation-data/model_simulated.joblib /app/simulation-data/model_simulated.joblib
+USER 65534:65534
+CMD ["python", "-u", "predict_service.py"]

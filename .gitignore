@@ -1,0 +1,24 @@
+# Private runtime and simulator configuration
+/secrets.h
+/cloud/.env
+/cloud/secrets.env
+.env
+.env.*
+!.env.example
+!cloud/.env.example
+!cloud/secrets.env.example
+
+# Local dependencies, generated data, build output
+/.venv/
+/venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+/build-output/
+/build-sketch/
+/training-data/
+/cloud/force_rain
+*.zip
+*.tar.gz
+*.log
+.DS_Store

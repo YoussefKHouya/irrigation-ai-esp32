@@ -1,0 +1,27 @@
+{
+  "source_doi": "10.17632/c837v6p8ph.2",
+  "source_sha256": {
+    "1": "994ae706bf45d83bccfbc77c97977bccf44f7bef939d468d9c1458c680ed2bd3",
+    "2": "28cb63167aa3648a8b360fe33c8bcf2d54e42b33454557b4cb47ead541d0c4e5"
+  },
+  "license": "CC BY 4.0; adapted subset of zones 1 and 2 (open-field tomatoes)",
+  "horizon_hours": 2,
+  "target": "observed soil moisture at t+2h without intervening irrigation",
+  "features": [
+    "soil",
+    "temp",
+    "hum",
+    "hour_sin",
+    "hour_cos"
+  ],
+  "split": "2025-08-01",
+  "train_rows": 2594,
+  "holdout_rows": 10623,
+  "holdout_near_30_40": 0,
+  "holdout_near_30_40_crossings": 0,
+  "rf_mae": 3.839818410570625,
+  "persistence_mae": 0.23825661300950768,
+  "rf_rmse": 4.7886690723509515,
+  "persistence_rmse": 0.9870192042386574,
+  "approved_for_live_control": false
+}
